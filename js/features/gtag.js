@@ -6,10 +6,9 @@
  * GA4 `generate_lead` só devem ser chamados depois de POST /api/lead com
  * `response.ok && result.ok` — uma vez por envio.
  *
- * Tudo que depende de um ID ainda não confirmado fica em GOOGLE_TAGS.
- * Placeholder (vazio, SUBSTITUIR, PLACEHOLDER ou sequência de X) não dispara
- * conversão nem `generate_lead` e não configura o GA4. A tag AW segue
- * carregando. A medição não quebra o formulário.
+ * Os IDs ficam em GOOGLE_TAGS. Placeholder (vazio, SUBSTITUIR, PLACEHOLDER
+ * ou sequência de X) não dispara conversão nem `generate_lead` e não
+ * configura o GA4. A tag AW segue carregando. A medição não quebra o formulário.
  */
 
 /** @typedef {{ adsId: string, adsSendTo: string, ga4MeasurementId: string }} GoogleTags */
@@ -18,17 +17,16 @@
  * Única configuração da medição Google.
  *
  * - `adsSendTo`: conversão "Devgo | Lead | Formulário #contato" (ação 7917999579).
- * - `ga4MeasurementId`: placeholder `G-XXXXXXXX` até confirmar o Measurement ID
- *   vigente. A ficha cita G-9PW4DF4SWW, ainda sem confirmação — não trocar
- *   só com base nela. Enquanto for placeholder, o GA4 não é configurado e
- *   `generate_lead` não é enviado.
+ * - `ga4MeasurementId`: stream web da propriedade GA4 (https://www.devgo.digital).
+ *   Com um ID real, `gtag('config', …)` envia o page view e o envio confirmado
+ *   do formulário dispara `generate_lead`.
  *
  * @type {GoogleTags}
  */
 export const GOOGLE_TAGS = {
   adsId: 'AW-17010261251',
   adsSendTo: 'AW-17010261251/9K0qCNurzL8dEIP6j68_',
-  ga4MeasurementId: 'G-XXXXXXXX',
+  ga4MeasurementId: 'G-9PW4DF4SWW',
 };
 
 const PLACEHOLDER = /SUBSTITUIR|PLACEHOLDER|X{4,}/i;

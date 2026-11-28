@@ -445,7 +445,10 @@ describe('formulário de contato', () => {
     assert.equal(await page.inputValue('#ct-nome'), '', 'formulário limpo depois do envio');
     const events = await page.evaluate(() => (/** @type {any} */ (window).vaq ?? []).map((/** @type {any[]} */ e) => e[1].name));
     assert.deepEqual(events, ['Lead enviado'], 'conversão registrada, sem dados pessoais');
-    assert.deepEqual(await googleEvents(page), [{ name: 'conversion', send_to: 'AW-17010261251/9K0qCNurzL8dEIP6j68_' }], 'uma conversão do Google Ads, sem generate_lead enquanto o GA4 é placeholder');
+    assert.deepEqual(await googleEvents(page), [
+      { name: 'generate_lead', currency: 'BRL', lead_source: 'site_contato' },
+      { name: 'conversion', send_to: 'AW-17010261251/9K0qCNurzL8dEIP6j68_' },
+    ], 'generate_lead do GA4 e uma conversão do Google Ads');
     await page.close();
   });
 
@@ -623,7 +626,7 @@ describe('funções puras', () => {
   });
 });
 
-test('medição: placeholder não dispara e o rótulo real dispara só a conversão', async () => {
+test('medição: placeholder não dispara e a configuração real dispara conversão e generate_lead', async () => {
   const { page } = await open();
   const plan = await page.evaluate(async () => {
     const { measurementPlan, GOOGLE_TAGS } = await import('/js/features/gtag.js');
@@ -641,7 +644,15 @@ test('medição: placeholder não dispara e o rótulo real dispara só a convers
       dropped: firstTouch('https://www.devgo.digital/?gclid=<script>', '').gclid ?? '',
     };
   });
-  assert.deepEqual(plan.live, { loadScript: true, configAds: true, conversion: true, generateLead: false, scriptId: 'AW-17010261251' });
+  assert.deepEqual(plan.live, { loadScript: true, configAds: true, conversion: true, generateLead: true, scriptId: 'AW-17010261251' });
+  const configs = await page.evaluate(() => {
+    const layer = /** @type {any[]} */ (/** @type {any} */ (window).dataLayer ?? []);
+    return layer.flatMap((entry) => {
+      const args = Array.from(entry);
+      return args[0] === 'config' ? [String(args[1])] : [];
+    });
+  });
+  assert.deepEqual(configs, ['AW-17010261251', 'G-9PW4DF4SWW'], 'page view do GA4 junto da tag de anúncios');
   assert.deepEqual(plan.placeholder, { loadScript: true, configAds: true, conversion: false, generateLead: false, scriptId: 'AW-17010261251' });
   assert.deepEqual(plan.empty, { loadScript: false, configAds: false, conversion: false, generateLead: false, scriptId: '' });
   assert.equal(plan.ga4.generateLead, true);
