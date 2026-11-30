@@ -145,6 +145,8 @@ export function initContactForm() {
     status.className = `form-status ${kind}`.trim();
     render(status, content);
   };
+  // Mesma frase de uma falha de rede: não diz "spam" nem aponta o campo-isca.
+  const showFailure = () => showStatus('is-error', html`Não conseguimos enviar agora. Tente de novo em instantes ou fale com a gente pelo <a href="${FALLBACK_CHANNEL}" target="_blank" rel="noopener noreferrer">LinkedIn</a>.`);
 
   const phone = /** @type {HTMLInputElement} */ (field('ct-tel'));
   phone.addEventListener('input', () => {
@@ -203,8 +205,13 @@ export function initContactForm() {
     showStatus('', html`Enviando…`);
     try {
       const response = await fetch(ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      // 204: filtro anti-spam. Sem corpo e sem {ok:true}, então não há generate_lead nem pista do campo.
+      if (response.status === 204) {
+        showFailure();
+        return;
+      }
       const result = await response.json().catch(() => ({}));
-      if (response.ok && result.ok) {
+      if (response.status === 200 && result.ok === true) {
         track('Lead enviado', { tipo: payload.assunto.toString().startsWith('Squad ') ? 'squad' : 'contato', funcionarios: String(payload.funcionarios), pagina: location.pathname });
         reportLeadConversion();
         form.reset();
@@ -223,10 +230,12 @@ export function initContactForm() {
         showStatus('is-error', html`Não conseguimos confirmar o captcha. Recarregue a página e tente de novo.`);
         return;
       }
-      console.error('[devgo] envio do formulário falhou', response.status, result);
-      throw new Error(`HTTP ${response.status}`);
-    } catch {
-      showStatus('is-error', html`Não conseguimos enviar agora. Tente de novo em instantes ou fale com a gente pelo <a href="${FALLBACK_CHANNEL}" target="_blank" rel="noopener noreferrer">LinkedIn</a>.`);
+      const code = typeof result.error === 'string' && result.error.length <= 24 ? result.error : '';
+      console.error('[devgo] envio do formulário falhou', response.status, code);
+      showFailure();
+    } catch (error) {
+      console.error('[devgo] envio do formulário falhou', error instanceof Error ? error.name : 'Error');
+      showFailure();
     } finally {
       sending = false;
       submit.disabled = false;

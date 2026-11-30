@@ -4,7 +4,8 @@
  *
  * A tag global carrega em todas as páginas. A conversão de lead e o evento
  * GA4 `generate_lead` só devem ser chamados depois de POST /api/lead com
- * `response.ok && result.ok` — uma vez por envio.
+ * `response.status === 200 && result.ok === true` — uma vez por envio.
+ * 204 (anti-spam, sem corpo) não entra aqui: `response.ok` seria verdadeiro.
  *
  * Os IDs ficam em GOOGLE_TAGS. Placeholder (vazio, SUBSTITUIR, PLACEHOLDER
  * ou sequência de X) não dispara conversão nem `generate_lead` e não
