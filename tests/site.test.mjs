@@ -501,6 +501,19 @@ describe('formulário de contato', () => {
     await page.close();
   });
 
+  test('resposta 204 (anti-spam) não confirma o envio nem dispara generate_lead', async () => {
+    const { page } = await open();
+    await page.route('**/api/lead', (route) => route.fulfill({ status: 204, body: '' }));
+    for (const [selector, value] of Object.entries(VALID)) await page.fill(selector, value);
+    await page.selectOption('#ct-func', { index: 1 });
+    await page.click('#contact-form button[type="submit"]');
+    await page.locator('#form-status').filter({ hasText: 'Não conseguimos enviar' }).waitFor();
+    assert.equal(await page.locator('#form-status.is-success').count(), 0);
+    assert.equal(await page.inputValue('#ct-nome'), 'Ana', 'os dados continuam na tela para tentar de novo');
+    assert.deepEqual(await googleEvents(page), [], 'anti-spam não é generate_lead nem conversão');
+    await page.close();
+  });
+
   test('se o servidor falhar, mantém os dados e oferece outro canal', async () => {
     const { page } = await open();
     await page.route('**/api/lead', (route) => route.fulfill({ status: 502, contentType: 'application/json', body: '{"ok":false}' }));

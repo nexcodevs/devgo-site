@@ -12,7 +12,8 @@ function fakeFetch(routes) {
     const { pathname } = new URL(url);
     const version = pathname.startsWith('/api/v2') ? 'v2' : 'v1';
     const path = pathname.replace(/^(\/api)?\/v[12]/, '');
-    calls.push({ version, path, url, headers: init.headers ?? {}, body: init.body ? JSON.parse(init.body) : null });
+    const method = init.method ?? 'GET';
+    calls.push({ version, path, method, url, headers: init.headers ?? {}, body: init.body ? JSON.parse(init.body) : null });
     const route = routes[`${init.method ?? 'GET'} ${version} ${path}`];
     if (route instanceof Error) return { ok: false, status: 410, json: async () => ({ success: false, error: route.message }) };
     return { ok: true, status: 200, json: async () => ({ success: true, data: route ?? null }) };
@@ -45,7 +46,8 @@ test('cria organização, pessoa, negócio no funil e nota quando nada existe', 
     'POST v1 /notes': { id: 33 },
   });
   const id = await createPipedriveLead(VALID, { token: 't0k', ownerId: '7', labelIds: '4, x' }, http);
-  assert.equal(id, 901);
+  assert.equal(id.dealId, 901);
+  assert.deepEqual([id.person, id.org], ['created', 'created']);
   const deal = calls.find((c) => c.path === '/deals').body;
   assert.deepEqual(deal, { title: 'Acme · Alocar 2 devs', person_id: 22, org_id: 11, pipeline_id: 1, stage_id: 7, owner_id: 7, label_ids: [4] });
   assert.equal(calls.find((c) => c.path === '/deals').version, 'v2');
@@ -61,8 +63,10 @@ test('reaproveita pessoa e organização existentes', async () => {
     'GET v2 /persons/search': { items: [{ item: { id: 6 } }] },
     'POST v2 /deals': { id: 902 },
   });
-  await createPipedriveLead(VALID, { token: 't', pipelineId: '3', stageId: '15' }, http);
+  const reused = await createPipedriveLead(VALID, { token: 't', pipelineId: '3', stageId: '15' }, http);
+  assert.deepEqual([reused.person, reused.org], ['reused', 'reused']);
   assert.equal(calls.some((c) => c.body && (c.path === '/organizations' || c.path === '/persons')), false);
+  assert.equal(calls.some((c) => c.method === 'PATCH' || c.method === 'PUT'), false, 'pessoa existente não é alterada');
   const deal = calls.find((c) => c.path === '/deals').body;
   assert.deepEqual([deal.person_id, deal.org_id, deal.pipeline_id, deal.stage_id], [6, 5, 3, 15]);
 });
@@ -80,7 +84,7 @@ test('busca e nota com falha não derrubam o negócio; campo extra recusado é d
     if (url.includes('/deals')) { leadCalls++; const body = JSON.parse(init.body); if (body.custom_fields) return { ok: false, status: 400, json: async () => ({ success: false, error: 'bad field' }) }; return { ok: true, status: 200, json: async () => ({ success: true, data: { id: 903 } }) }; }
     return http(url, init);
   };
-  assert.equal(await createPipedriveLead(VALID, { token: 't', employeesField: 'custom_x' }, wrapped), 903);
+  assert.equal((await createPipedriveLead(VALID, { token: 't', employeesField: 'custom_x' }, wrapped)).dealId, 903);
   assert.equal(leadCalls, 2);
   assert.ok(calls.some((c) => c.path === '/notes'));
 });
@@ -97,12 +101,156 @@ test('nota escapa o texto do usuário', () => {
 });
 
 test('handler: método, validação e token ausente', async () => {
-  const res = () => { const r = { code: 0, body: null, headers: {} }; return Object.assign(r, { setHeader: (k, v) => { r.headers[k] = v; }, status: (c) => { r.code = c; return { json: (b) => { r.body = b; } }; } }); };
+  const res = () => { const r = { code: 0, body: null, headers: {}, ended: false }; return Object.assign(r, { setHeader: (k, v) => { r.headers[k] = v; }, status: (c) => { r.code = c; return { json: (b) => { r.body = b; }, end: () => { r.ended = true; } }; } }); };
   let r = res(); await handler({ method: 'GET' }, r); assert.equal(r.code, 405);
   r = res(); await handler({ method: 'POST', body: { ...VALID, email: 'x' } }, r); assert.equal(r.code, 400);
-  r = res(); await handler({ method: 'POST', body: { ...VALID, website: 'bot' } }, r); assert.equal(r.code, 200);
+  r = res(); await handler({ method: 'POST', body: { ...VALID, website: 'bot' } }, r); assert.equal(r.code, 204); assert.notEqual(r.body?.ok, true); assert.equal(r.ended, true);
+  r = res(); await handler({ method: 'POST', body: { ...VALID, elapsed: 400 } }, r); assert.equal(r.code, 204); assert.notEqual(r.body?.ok, true);
   r = res(); await handler({ method: 'POST', body: '{quebrado' }, r); assert.equal(r.code, 400);
   const saved = process.env.PIPEDRIVE_API_TOKEN; delete process.env.PIPEDRIVE_API_TOKEN;
   r = res(); await handler({ method: 'POST', body: VALID }, r); assert.equal(r.code, 503);
   if (saved) process.env.PIPEDRIVE_API_TOKEN = saved;
+});
+
+/** fetch que responde cada chamada na ordem, para falha, duplicata e nova busca */
+function scriptedFetch(steps) {
+  const calls = [];
+  let index = 0;
+  const http = async (url, init = {}) => {
+    const { pathname } = new URL(url);
+    const version = pathname.startsWith('/api/v2') ? 'v2' : 'v1';
+    const path = pathname.replace(/^(\/api)?\/v[12]/, '');
+    const method = init.method ?? 'GET';
+    calls.push({ version, path, method, body: init.body ? JSON.parse(init.body) : null });
+    const step = steps[index++] ?? { status: 500, error: 'unexpected' };
+    const status = step.status ?? 200;
+    const ok = status < 400;
+    return {
+      ok,
+      status,
+      json: async () => (step.json ?? { success: ok, data: step.data ?? null, ...(step.error ? { error: step.error } : {}) }),
+    };
+  };
+  return { http, calls, get index() { return index; } };
+}
+
+const found = (id) => ({ data: { items: [{ item: { id } }] } });
+const PII = [VALID.nome, VALID.email, VALID.telefone, VALID.mensagem];
+
+test('busca da pessoa que falha é repetida e o negócio usa quem foi encontrado', async () => {
+  const { http, calls } = scriptedFetch([
+    { json: found(23) },
+    { status: 503, error: 'search down' },
+    { json: found(31) },
+    { data: { id: 901 } },
+    { data: { id: 33 } },
+  ]);
+  const created = await createPipedriveLead(VALID, { token: 't' }, http);
+  assert.equal(created.dealId, 901);
+  assert.equal(created.person, 'reused');
+  assert.equal(calls.filter((c) => c.path === '/persons').length, 0, 'não cria outra pessoa');
+  assert.equal(calls.find((c) => c.path === '/deals').body.person_id, 31);
+  assert.equal(calls.find((c) => c.path === '/deals').body.pipeline_id, 1);
+  assert.equal(calls.find((c) => c.path === '/deals').body.stage_id, 7);
+  assert.equal(calls.some((c) => c.method === 'PATCH' || c.method === 'PUT'), false);
+});
+
+test('e-mail duplicado busca a pessoa de novo e cria o negócio sem regravá-la', async () => {
+  const { http, calls } = scriptedFetch([
+    { json: found(23) },
+    { json: { data: { items: [] } } },
+    { status: 400, error: 'duplicate email already exists' },
+    { json: found(31) },
+    { data: { id: 904 } },
+    { data: { id: 34 } },
+  ]);
+  const created = await createPipedriveLead(VALID, { token: 't' }, http);
+  assert.deepEqual([created.dealId, created.person, created.org], [904, 'reused', 'reused']);
+  assert.equal(calls.filter((c) => c.path === '/persons' && c.method === 'POST').length, 1, 'uma tentativa de criar, nenhuma correção depois');
+  assert.equal(calls.find((c) => c.path === '/deals').body.person_id, 31);
+  assert.equal(calls.some((c) => c.method === 'PATCH' || c.method === 'PUT'), false);
+});
+
+test('sem pessoa mesmo assim cria o negócio e registra que ela faltou', async () => {
+  const { http, calls } = scriptedFetch([
+    { json: found(23) },
+    { json: { data: { items: [] } } },
+    { status: 500, error: 'person down' },
+    { json: { data: { items: [] } } },
+    { data: { id: 905 } },
+    { data: { id: 35 } },
+  ]);
+  const created = await createPipedriveLead(VALID, { token: 't' }, http);
+  assert.equal(created.dealId, 905);
+  assert.equal(created.person, 'missing');
+  assert.equal(calls.find((c) => c.path === '/deals').body.person_id, undefined);
+  assert.equal(calls.find((c) => c.path === '/deals').body.org_id, 23);
+});
+
+test('falha ao criar o negócio informa a etapa e o status, sem dado pessoal no log', async () => {
+  const { http, calls } = scriptedFetch([
+    { json: found(23) },
+    { json: found(31) },
+    { status: 400, error: `stage invalid for ${VALID.email}` },
+  ]);
+  await assert.rejects(createPipedriveLead(VALID, { token: 't' }, http), (error) => {
+    assert.equal(error.stage, 'v2/deals');
+    assert.equal(error.status, 400);
+    assert.equal(error.person, 'reused');
+    assert.equal(error.message.includes(VALID.email), false);
+    return true;
+  });
+  assert.equal(calls.some((c) => c.path === '/notes'), false);
+  assert.equal(calls.filter((c) => c.path === '/deals').length, 1, '400 sem campo extra não repete o negócio');
+
+  const logs = [];
+  const original = console.error;
+  console.error = (line) => logs.push(String(line));
+  const saved = process.env.PIPEDRIVE_API_TOKEN;
+  process.env.PIPEDRIVE_API_TOKEN = 't';
+  try {
+    const response = () => {
+      const r = { code: 0, body: null };
+      return Object.assign(r, { setHeader: () => {}, status: (c) => { r.code = c; return { json: (b) => { r.body = b; }, end: () => {} }; } });
+    };
+    const r = response();
+    const script = scriptedFetch([
+      { json: found(23) },
+      { json: found(31) },
+      { status: 400, error: `stage invalid for ${VALID.email}` },
+    ]);
+    await handler({ method: 'POST', body: VALID }, r, script.http);
+    assert.equal(r.code, 502);
+    assert.deepEqual(r.body, { ok: false, error: 'crm' });
+    const line = JSON.parse(logs.at(-1));
+    assert.deepEqual(line, { msg: 'lead', status: 'error', person: 'reused', org: 'reused', stage: 'v2/deals', httpStatus: 400 });
+    for (const secret of PII) assert.equal(JSON.stringify(line).includes(secret), false);
+  } finally {
+    console.error = original;
+    if (saved === undefined) delete process.env.PIPEDRIVE_API_TOKEN;
+    else process.env.PIPEDRIVE_API_TOKEN = saved;
+  }
+});
+
+test('honeypot não devolve {ok:true} e o log não leva dado pessoal', async () => {
+  const logs = [];
+  const original = console.log;
+  console.log = (line) => logs.push(String(line));
+  try {
+    const response = () => {
+      const r = { code: 0, body: null, ended: false };
+      return Object.assign(r, { setHeader: () => {}, status: (c) => { r.code = c; return { json: (b) => { r.body = b; }, end: () => { r.ended = true; } }; } });
+    };
+    const r = response();
+    await handler({ method: 'POST', body: { ...VALID, website: 'http://spam.example' } }, r);
+    assert.equal(r.code, 204);
+    assert.equal(r.ended, true);
+    assert.notEqual(r.body?.ok, true);
+    const line = JSON.parse(logs.at(-1));
+    assert.deepEqual(line, { msg: 'lead', status: 'spam' });
+    for (const secret of PII) assert.equal(JSON.stringify(line).includes(secret), false);
+    assert.equal(logs.length, 1, 'uma linha por chamada');
+  } finally {
+    console.log = original;
+  }
 });
