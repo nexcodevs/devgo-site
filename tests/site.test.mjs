@@ -387,11 +387,12 @@ describe('seletor de quantidade', () => {
 describe('formulário de contato', () => {
   const VALID = { '#ct-nome': 'Ana', '#ct-email': 'ana@empresa.com', '#ct-tel': '(11) 99999-0000', '#ct-emp': 'Acme', '#ct-assunto': 'Alocar 2 devs', '#ct-msg': 'Precisamos de dois devs sênior.' };
 
-  test('no envio, marca todos os campos com erro e foca o primeiro', async () => {
+  test('no envio, marca os campos obrigatórios com erro e foca o primeiro', async () => {
     const { page } = await open();
     await page.click('#contact-form button[type="submit"]');
-    assert.equal(await page.textContent('#form-status'), 'Confira os 7 campos destacados.');
-    assert.equal(await page.locator('#contact-form [aria-invalid="true"]').count(), 7);
+    // 6 obrigatórios (mensagem é opcional)
+    assert.equal(await page.textContent('#form-status'), 'Confira os 6 campos destacados.');
+    assert.equal(await page.locator('#contact-form [aria-invalid="true"]').count(), 6);
     assert.equal(await page.textContent('#ct-nome-err'), 'Informe seu nome.');
     assert.equal(await page.getAttribute('#ct-nome', 'aria-describedby'), 'ct-nome-err');
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'ct-nome');
