@@ -27,9 +27,9 @@
             <div class="field"><label for="ct-assunto">Assunto</label><input id="ct-assunto" name="assunto" type="text" placeholder="Ex.: alocar 2 devs back-end" maxlength="200" required><span class="field-error" id="ct-assunto-err"></span></div>
           </div>
           <label class="form-trap" aria-hidden="true">Site<input name="website" type="text" tabindex="-1" autocomplete="off"></label>
-          <div class="field"><label for="ct-msg">Mensagem</label><textarea id="ct-msg" name="mensagem" rows="4" placeholder="Conte o contexto: perfis, senioridade, stack e prazo." maxlength="4000" required></textarea><span class="field-error" id="ct-msg-err"></span></div>
+          <div class="field"><label for="ct-msg">Mensagem <span class="field-opt">(opcional)</span></label><textarea id="ct-msg" name="mensagem" rows="4" placeholder="Opcional: perfis, senioridade, stack e prazo." maxlength="4000"></textarea><span class="field-error" id="ct-msg-err"></span></div>
           <div class="form-captcha" id="form-captcha" data-sitekey="{{turnstile_site_key}}"></div>
-          <p class="form-note" id="form-note">Todos os campos são obrigatórios. Usamos seus dados apenas para responder ao seu contato, conforme a <a href="/politica-de-privacidade">Política de privacidade</a> e a LGPD (Lei 13.709/2018).</p>
+          <p class="form-note" id="form-note">Só a mensagem é opcional. Usamos seus dados apenas para responder ao seu contato, conforme a <a href="/politica-de-privacidade">Política de privacidade</a> e a LGPD (Lei 13.709/2018).</p>
           <button class="btn btn-primary" type="submit">Enviar mensagem <span class="arrow" aria-hidden="true">→</span></button>
           <div class="form-status" id="form-status" role="status" aria-live="polite"></div>
         </form>

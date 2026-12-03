@@ -42,7 +42,7 @@ export function validateLead(body) {
   if (data.telefone.replace(/\D/g, '').length < 10) return { ok: false, error: 'telefone' };
   if (data.telefone.replace(/\D/g, '').length > 15) return { ok: false, error: 'telefone' };
   for (const key of ['empresa', 'funcionarios', 'assunto']) if (data[key].length < 2) return { ok: false, error: key };
-  if (data.mensagem.length < 10) return { ok: false, error: 'mensagem' };
+  if (data.mensagem.length > 0 && data.mensagem.length < 10) return { ok: false, error: 'mensagem' }; // opcional: só valida o mínimo quando preenchida
   return { ok: true, data };
 }
 
@@ -52,7 +52,8 @@ const escapeHtml = (text) => text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<
 /** Conteúdo da nota anexada ao lead. @param {Record<string, string>} d */
 export function noteFor(d) {
   const rows = [['Assunto', d.assunto], ['Empresa', d.empresa], ['Nº de funcionários', d.funcionarios], ['Telefone', d.telefone], ['E-mail', d.email], ['Origem', d.origem || 'site devgo']];
-  return `<p><b>Mensagem do site</b></p><p>${escapeHtml(d.mensagem).replace(/\n/g, '<br>')}</p><p>${rows.map(([k, v]) => `<b>${k}:</b> ${escapeHtml(v)}`).join('<br>')}</p>`;
+  const mensagem = d.mensagem ? escapeHtml(d.mensagem).replace(/\n/g, '<br>') : '<i>Sem mensagem — campo opcional não preenchido</i>';
+  return `<p><b>Mensagem do site</b></p><p>${mensagem}</p><p>${rows.map(([k, v]) => `<b>${k}:</b> ${escapeHtml(v)}`).join('<br>')}</p>`;
 }
 
 /**

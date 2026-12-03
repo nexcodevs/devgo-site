@@ -29,6 +29,8 @@ test('valida os campos e barra o campo-isca', () => {
   assert.deepEqual(validateLead({ ...VALID, elapsed: 400 }), { ok: false, error: 'spam' });
   assert.equal(validateLead({ ...VALID, elapsed: undefined }).ok, true, 'página antiga em cache, sem o tempo, não perde o lead');
   assert.deepEqual(validateLead({ ...VALID, nome: '1' }), { ok: false, error: 'nome' });
+  assert.equal(validateLead({ ...VALID, mensagem: '' }).ok, true, 'mensagem é opcional: vazia não barra o lead');
+  assert.deepEqual(validateLead({ ...VALID, mensagem: 'curta' }), { ok: false, error: 'mensagem' }, 'se preenchida, ainda exige o mínimo');
 });
 
 test('aceita o subdomínio em qualquer formato', () => {
