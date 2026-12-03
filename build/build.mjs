@@ -14,6 +14,7 @@ import { dirname, join, posix } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { RENDERERS } from './renderers.mjs';
 import { FEATURES } from '../js/registry.js';
+import { FAQ } from '../js/data/faq.js';
 
 /** Endereço público. Troque para https://devgo.digital quando o domínio apontar para a Vercel. */
 /** Endereço público do site. Na Vercel, defina SITE_URL (ex.: https://devgo.digital) ao trocar o domínio. */
@@ -126,6 +127,19 @@ function homeJsonLd() {
   });
 }
 
+/** Perguntas frequentes da home, para o Google poder mostrar o acordeão no resultado. */
+function faqJsonLd() {
+  return jsonLd({
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: FAQ.map(({ q, a }) => ({
+      '@type': 'Question',
+      name: q,
+      acceptedAnswer: { '@type': 'Answer', text: a },
+    })),
+  });
+}
+
 /** Trilha Início › Insights › artigo, para o Google mostrar o caminho no resultado. */
 function breadcrumbJsonLd(meta) {
   const trail = [['Início', '/']];
@@ -161,7 +175,7 @@ async function buildPage({ meta, content }, pages) {
     .replaceAll('{{site}}', SITE_URL)
     // páginas noindex não declaram canônica: os dois sinais juntos se contradizem
     .replace('{{canonical}}', meta.noindex ? '' : `<link rel="canonical" href="${SITE_URL + meta.path}">`)
-    .replace('{{head_extra}}', meta.noindex ? '<meta name="robots" content="noindex, follow">' : [meta.slug === 'index' ? homeJsonLd() : '', meta.type === 'article' ? articleJsonLd(meta) : '', breadcrumbJsonLd(meta)].filter(Boolean).join('\n'))
+    .replace('{{head_extra}}', meta.noindex ? '<meta name="robots" content="noindex, follow">' : [meta.slug === 'index' ? homeJsonLd() : '', meta.slug === 'index' ? faqJsonLd() : '', meta.type === 'article' ? articleJsonLd(meta) : '', breadcrumbJsonLd(meta)].filter(Boolean).join('\n'))
     .replace('{{preloads}}', preloads);
 
   const html = `<!doctype html>\n<html lang="pt-BR">\n<head>\n${head.trim()}\n</head>\n<body>\n\n${body}\n\n</body>\n</html>\n`;

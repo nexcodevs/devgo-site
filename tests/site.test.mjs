@@ -92,7 +92,7 @@ describe('renderização', () => {
 
   test('cada página tem as seções esperadas', async () => {
     const expected = {
-      '/': { '.svc-item': 4, '.logo-cell': 14, '.marquee-clone img[alt=""]': 7, '.sq-platform': 10, '.sq-tab': 5, '.squad-role': 5, '.orbit-pill': 28, '.stk-filter': 7, '.tile-matrix i': 90, '.quote': 2, '#insights .insight-item img': 4, '#insights .insight-intro h2': 1, '#insights .insight-intro .btn': 1, '.glob-city': 5, '.glob-list li': 4, '#faq': 0, '#como-funciona': 0, '#contact-form': 1 },
+      '/': { '.svc-item': 4, '.logo-cell': 14, '.marquee-clone img[alt=""]': 7, '.sq-platform': 10, '.sq-tab': 5, '.squad-role': 5, '.orbit-pill': 28, '.stk-filter': 7, '.tile-matrix i': 90, '.quote': 2, '#insights .insight-item img': 4, '#insights .insight-intro h2': 1, '#insights .insight-intro .btn': 1, '.glob-city': 5, '.glob-list li': 4, '#faq': 1, '.faq-item': 7, '#como-funciona': 0, '#contact-form': 1 },
       '/politica-de-privacidade': { '.legal h2': 12, '.legal a[href^="mailto:"]': 3 },
       '/insights': { '.insight-hero img': 1, '.insight-pick img': 2, '.insight-card img': 20, '.insight-filters button': 6 },
     };
@@ -201,6 +201,17 @@ describe('carregamento e navegação entre páginas', () => {
     const [home] = await structured(page);
     assert.deepEqual(home['@graph'].map((/** @type {any} */ n) => n['@type']), ['Organization', 'WebSite']);
     assert.match(home['@graph'][0].logo, /\/assets\/logo\.png$/);
+    await page.close();
+  });
+
+  test('FAQ da home: acordeão e FAQPage saem da mesma fonte', async () => {
+    const { page } = await open();
+    const faq = (await structured(page)).find((/** @type {any} */ d) => d['@type'] === 'FAQPage');
+    assert.ok(faq, 'FAQPage ausente no JSON-LD da home');
+    const perguntas = faq.mainEntity.map((/** @type {any} */ q) => q.name);
+    const visiveis = (await page.locator('.faq-item .faq-q').allTextContents()).map((/** @type {string} */ t) => t.trim());
+    assert.deepEqual(perguntas, visiveis, 'perguntas do schema divergem do acordeão visível');
+    for (const q of faq.mainEntity) assert.ok(q.acceptedAnswer?.text?.length > 20, `resposta vazia ou curta: ${q.name}`);
     await page.close();
   });
 
