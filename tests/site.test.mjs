@@ -464,6 +464,26 @@ describe('formulário de contato', () => {
     await page.close();
   });
 
+  test('e-mail interno envia o lead e não dispara medição', async () => {
+    const { page } = await open();
+    /** @type {any} */
+    let sent = null;
+    await page.route('**/api/lead', async (route) => { sent = route.request().postDataJSON(); await route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); });
+    for (const [selector, value] of Object.entries(VALID)) await page.fill(selector, value);
+    await page.fill('#ct-email', '  DANIEL@DEVGO.DIGITAL ');
+    await page.selectOption('#ct-func', { index: 1 });
+    await page.click('#contact-form button[type="submit"]');
+    const status = page.locator('#form-status');
+    await status.filter({ hasText: 'Mensagem enviada' }).waitFor();
+    assert.equal(await status.evaluate((el) => el.classList.contains('is-success')), true);
+    assert.equal(sent.email, 'DANIEL@DEVGO.DIGITAL', 'o POST ao Pipedrive segue, com o e-mail sem espaços');
+    assert.equal(await page.inputValue('#ct-nome'), '', 'formulário limpo depois do envio');
+    const events = await page.evaluate(() => (/** @type {any} */ (window).vaq ?? []).map((/** @type {any[]} */ e) => e[1].name));
+    assert.deepEqual(events, [], 'e-mail interno não registra Lead enviado');
+    assert.deepEqual(await googleEvents(page), [], 'e-mail interno não dispara generate_lead nem conversão');
+    await page.close();
+  });
+
   test('a origem da primeira página da visita segue com o lead', async () => {
     const { page } = await open({ path: '/insights?utm_source=linkedin&utm_medium=social&utm_campaign=lancamento' });
     await page.click('.nav-cta');
@@ -687,6 +707,29 @@ test('medição: placeholder não dispara e a configuração real dispara conver
   assert.match(plan.origin, new RegExp(`gclid: ${'a'.repeat(120)} · wbraid: wb.teste`));
   assert.ok(plan.origin.length <= 480);
   assert.equal(plan.dropped, '');
+  const internal = await page.evaluate(async () => {
+    const { isInternalTestEmail, reportLeadConversion } = await import('/js/features/gtag.js');
+    const events = () => {
+      const layer = /** @type {any[]} */ (/** @type {any} */ (window).dataLayer ?? []);
+      return layer.flatMap((entry) => (Array.from(entry)[0] === 'event' ? [String(Array.from(entry)[1])] : []));
+    };
+    const countBefore = events().length;
+    reportLeadConversion('daniel@nexco.cc');
+    reportLeadConversion('  DANIEL@DEVGO.DIGITAL ');
+    const afterInternal = events().length;
+    reportLeadConversion('lead@empresa.com.br');
+    return {
+      blocked: ['daniel@nexco.cc', 'teste@devgo.digital', '  DANIEL@DEVGO.DIGITAL '].map((email) => isInternalTestEmail(email)),
+      allowed: ['lead@empresa.com.br', 'a@fakedevgo.digital', 'a@fakenexco.cc', 'nexco.cc@gmail.com', 'devgo.digital@gmail.com', ''].map((email) => isInternalTestEmail(email)),
+      countBefore,
+      afterInternal,
+      afterExternal: events(),
+    };
+  });
+  assert.deepEqual(internal.blocked, [true, true, true]);
+  assert.deepEqual(internal.allowed, [false, false, false, false, false, false]);
+  assert.equal(internal.afterInternal, internal.countBefore, 'reportLeadConversion ignora e-mail interno');
+  assert.deepEqual(internal.afterExternal.slice(internal.countBefore), ['generate_lead', 'conversion']);
   await page.close();
 });
 
