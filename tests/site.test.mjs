@@ -215,6 +215,22 @@ describe('carregamento e navegação entre páginas', () => {
     await page.close();
   });
 
+  test('home declara os serviços da Devgo ligados à empresa', async () => {
+    const { page } = await open();
+    const docs = await structured(page);
+    const svcDoc = docs.find((/** @type {any} */ d) => Array.isArray(d['@graph']) && d['@graph'][0]?.['@type'] === 'Service');
+    assert.ok(svcDoc, 'Service schema ausente na home');
+    const services = svcDoc['@graph'];
+    assert.equal(services.length, 4, 'esperados 4 serviços');
+    const org = docs[0]['@graph'].find((/** @type {any} */ n) => n['@type'] === 'Organization');
+    for (const s of services) {
+      assert.ok(s.name?.length > 0, 'serviço sem nome');
+      assert.ok(s.description?.length > 20, `descrição curta: ${s.name}`);
+      assert.equal(s.provider?.['@id'], org['@id'], `provider errado em ${s.name}`);
+    }
+    await page.close();
+  });
+
   test('artigos têm dados estruturados válidos e link de volta para Insights', async () => {
     for (const path of PAGES.filter((p) => p.startsWith('/insights/'))) {
       const { page } = await open({ path });
