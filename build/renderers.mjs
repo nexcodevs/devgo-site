@@ -1,6 +1,8 @@
 // Blocos pré-renderizados no build a partir de js/data, para que o conteúdo
 // esteja no HTML (buscadores, leitores de tela e visitantes sem JS).
 
+import { FAQ } from '../js/data/faq.js';
+
 const esc = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
@@ -89,6 +91,19 @@ export const RENDERERS = {
       </ol>
     </div>`;
   },
+
+  /** Home: perguntas frequentes em acordeão nativo (<details>); os mesmos itens viram o FAQPage no build. */
+  faq: () => `<section class="theme-soft sec" id="faq" aria-labelledby="faq-title">
+  <div class="wrap">
+    <div class="sec-head"><div class="sec-title"><span class="eyebrow">perguntas frequentes</span><h2 id="faq-title">Antes de falar com a gente<span class="accent-dot is-tint">.</span></h2></div><p class="lede">O essencial sobre como a Devgo monta e acompanha o seu time.</p></div>
+    <div class="faq-list">
+      ${FAQ.map(({ q, a }) => `<details class="faq-item" name="faq">
+        <summary><span class="faq-q">${esc(q)}</span><span class="faq-icon" aria-hidden="true"></span></summary>
+        <div class="faq-a"><p>${esc(a)}</p></div>
+      </details>`).join('\n      ')}
+    </div>
+  </div>
+</section>`,
 
   /** Outros artigos, no fim de cada artigo. */
   related: ({ meta, pages }) => {

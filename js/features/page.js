@@ -71,9 +71,36 @@ export function initNavSpy() {
   queryAll('main > section').forEach((section) => observer.observe(section));
 }
 
+/* ---------- CTA fixo no mobile ---------- */
+
+/**
+ * Mantém o CTA "Montar meu time" ao alcance do polegar enquanto a pessoa rola.
+ * Esconde quando o hero, as especialidades (que já têm o squad-tray) ou o
+ * próprio formulário estão à vista, para não duplicar ação nem sobrepor nada.
+ */
+export function initStickyCta() {
+  const cta = byId('mobile-cta');
+  if (!cta) return;
+  const especialidades = byId('especialidades'); // tem o squad-tray fixo embaixo
+  const zones = /** @type {Element[]} */ (['.hero', '#especialidades', '#contato'].map((sel) => document.querySelector(sel)).filter(Boolean));
+  /** @type {Set<Element>} */
+  const suppress = new Set();
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      // especialidades só esconde o CTA quando domina a tela (onde o squad-tray aparece),
+      // não por uma fresta atrás da nav. Hero e contato escondem com qualquer presença real.
+      const limit = entry.target === especialidades ? 0.5 : 0;
+      if (entry.intersectionRatio > limit) suppress.add(entry.target);
+      else suppress.delete(entry.target);
+    }
+    cta.classList.toggle('is-hidden', suppress.size > 0);
+  }, { threshold: [0, 0.5], rootMargin: '-72px 0px 0px 0px' }); // ignora a faixa da barra de navegação
+  zones.forEach((zone) => observer.observe(zone));
+}
+
 /* ---------- Revelação por rolagem ---------- */
 
-const REVEAL_TARGETS = ['.sec-head', '.why-grid > *', '.insight-grid > *', '.insight-intro', '.insight-list > li', '.insight-hero', '.insight-picks > *', '.glob-list > li', '.bento > *', '.quotes > *', '.next-steps > li', '.contact-form', '.stk-foot'];
+const REVEAL_TARGETS = ['.sec-head', '.why-grid > *', '.insight-grid > *', '.insight-intro', '.insight-list > li', '.insight-hero', '.insight-picks > *', '.glob-list > li', '.bento > *', '.quotes > *', '.faq-list > *', '.next-steps > li', '.contact-form', '.stk-foot'];
 const REVEAL_SAFETY_MS = 2500;
 
 /** Esconde apenas o que está abaixo da dobra na carga; o que já está na tela nunca some. */

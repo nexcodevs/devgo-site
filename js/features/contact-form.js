@@ -54,7 +54,7 @@ export const RULES = {
   'ct-emp': (v) => (v.length >= 2 ? '' : 'Informe o nome da empresa.'),
   'ct-func': (v) => (v ? '' : 'Selecione o número de funcionários.'),
   'ct-assunto': (v) => (v.length >= 3 ? '' : 'Informe o assunto, como "alocar 2 devs back-end".'),
-  'ct-msg': (v) => (v.length >= MIN_MESSAGE_LENGTH ? '' : `Conte um pouco mais: pelo menos ${MIN_MESSAGE_LENGTH} caracteres.`),
+  'ct-msg': (v) => (!v || v.length >= MIN_MESSAGE_LENGTH ? '' : `Conte um pouco mais: pelo menos ${MIN_MESSAGE_LENGTH} caracteres.`), // opcional: vazio é válido; se preenchida, exige o mínimo
 };
 
 /** Campo do servidor → id do campo na tela. */

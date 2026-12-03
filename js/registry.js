@@ -30,5 +30,6 @@ export const FEATURES = [
   { name: 'contact-form', selector: '#contact-form', module: './features/contact-form.js', init: 'initContactForm' },
   { name: 'icons', selector: '[data-icons]', module: './features/page.js', init: 'initIconEntrances' },
   { name: 'nav-spy', selector: '[data-nav-spy]', module: './features/page.js', init: 'initNavSpy' },
+  { name: 'sticky-cta', selector: '#mobile-cta', module: './features/page.js', init: 'initStickyCta' },
   { name: 'reveal', selector: '#top', module: './features/page.js', init: 'initReveal' },
 ];
