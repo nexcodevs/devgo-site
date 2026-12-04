@@ -6,6 +6,8 @@
  * GA4 `generate_lead` só devem ser chamados depois de POST /api/lead com
  * `response.status === 200 && result.ok === true` — uma vez por envio.
  * 204 (anti-spam, sem corpo) não entra aqui: `response.ok` seria verdadeiro.
+ * E-mail interno (domínio nexco.cc ou devgo.digital) também não entra: o envio
+ * ao Pipedrive segue, a medição não.
  *
  * Os IDs ficam em GOOGLE_TAGS. Placeholder (vazio, SUBSTITUIR, PLACEHOLDER
  * ou sequência de X) não dispara conversão nem `generate_lead` e não
@@ -32,6 +34,20 @@ export const GOOGLE_TAGS = {
 
 const PLACEHOLDER = /SUBSTITUIR|PLACEHOLDER|X{4,}/i;
 const SCRIPT_BASE = 'https://www.googletagmanager.com/gtag/js';
+// Domínio inteiro depois do arroba. Sem substring: fakenexco.cc não entra.
+const INTERNAL_TEST_DOMAINS = new Set(['nexco.cc', 'devgo.digital']);
+
+/**
+ * E-mail de teste interno. Vale só o domínio depois do único arroba, sem espaços e em minúsculas.
+ * fakenexco.cc, fakedevgo.digital e um endereço da Gmail não são internos.
+ * @param {unknown} email
+ */
+export function isInternalTestEmail(email) {
+  const value = String(email ?? '').trim().toLowerCase();
+  const at = value.indexOf('@');
+  if (at < 0 || at !== value.lastIndexOf('@')) return false;
+  return INTERNAL_TEST_DOMAINS.has(value.slice(at + 1));
+}
 
 /** @param {string} value */
 function isGoogleAdsId(value) {
@@ -96,10 +112,13 @@ export function initGtag() {
 
 /**
  * Conversão do formulário. Só chamar no sucesso confirmado pelo servidor.
+ * Com e-mail interno, não dispara `generate_lead` nem a conversão do Google Ads.
  * Cada ID em placeholder é ignorado. Não lança erro.
+ * @param {string} [email]
  */
-export function reportLeadConversion() {
+export function reportLeadConversion(email) {
   try {
+    if (isInternalTestEmail(email)) return;
     const plan = measurementPlan();
     if (!plan.conversion && !plan.generateLead) return;
     const gtag = ensureGtag(/** @type {any} */ (window));
