@@ -15,6 +15,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { RENDERERS } from './renderers.mjs';
 import { FEATURES } from '../js/registry.js';
 import { FAQ } from '../js/data/faq.js';
+import { SERVICES } from '../js/data/services.js';
 
 /** Endereço público. Troque para https://devgo.digital quando o domínio apontar para a Vercel. */
 /** Endereço público do site. Na Vercel, defina SITE_URL (ex.: https://devgo.digital) ao trocar o domínio. */
@@ -140,6 +141,23 @@ function faqJsonLd() {
   });
 }
 
+/** Os serviços da Devgo, ligados à empresa (#org) pelo @id, para buscadores e assistentes de IA entenderem a oferta. */
+function servicesJsonLd() {
+  return jsonLd({
+    '@context': 'https://schema.org',
+    '@graph': SERVICES.map((s) => ({
+      '@type': 'Service',
+      '@id': `${SITE_URL}/#service-${s.viz}`,
+      name: s.title,
+      serviceType: s.subtitle,
+      description: s.description,
+      provider: { '@id': `${SITE_URL}/#org` },
+      areaServed: ['BR', 'Latin America', 'US', 'EU'],
+      audience: { '@type': 'Audience', audienceType: s.idealFor },
+    })),
+  });
+}
+
 /** Trilha Início › Insights › artigo, para o Google mostrar o caminho no resultado. */
 function breadcrumbJsonLd(meta) {
   const trail = [['Início', '/']];
@@ -175,7 +193,7 @@ async function buildPage({ meta, content }, pages) {
     .replaceAll('{{site}}', SITE_URL)
     // páginas noindex não declaram canônica: os dois sinais juntos se contradizem
     .replace('{{canonical}}', meta.noindex ? '' : `<link rel="canonical" href="${SITE_URL + meta.path}">`)
-    .replace('{{head_extra}}', meta.noindex ? '<meta name="robots" content="noindex, follow">' : [meta.slug === 'index' ? homeJsonLd() : '', meta.slug === 'index' ? faqJsonLd() : '', meta.type === 'article' ? articleJsonLd(meta) : '', breadcrumbJsonLd(meta)].filter(Boolean).join('\n'))
+    .replace('{{head_extra}}', meta.noindex ? '<meta name="robots" content="noindex, follow">' : [meta.slug === 'index' ? homeJsonLd() : '', meta.slug === 'index' ? faqJsonLd() : '', meta.slug === 'index' ? servicesJsonLd() : '', meta.type === 'article' ? articleJsonLd(meta) : '', breadcrumbJsonLd(meta)].filter(Boolean).join('\n'))
     .replace('{{preloads}}', preloads);
 
   const html = `<!doctype html>\n<html lang="pt-BR">\n<head>\n${head.trim()}\n</head>\n<body>\n\n${body}\n\n</body>\n</html>\n`;
