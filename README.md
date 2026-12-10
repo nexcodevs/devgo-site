@@ -17,7 +17,7 @@ js/registry.js        lista de features, seletor e módulo de cada uma (usada ta
 js/core/              helpers de DOM e estado compartilhado
 js/data/*.js          conteúdo: serviços, stacks, perfis, cidades, ilustrações, pontos do globo
 js/features/*.js      comportamento de cada seção (acordeão, globo, stacks, squad, formulário…)
-assets/ fonts/        imagens, vídeo e as fontes Inter e Satoshi
+assets/ fonts/        imagens, vídeo e as fontes Geist e Satoshi
 tests/                ferramentas de desenvolvimento e testes (não vão para produção)
 vercel.json           build, cabeçalhos de segurança (CSP) e política de cache
 ```
