@@ -7,13 +7,14 @@
    ========================================================================== */
 
 /* ---------- Fontes ---------- */
-@font-face{font-family:'PP Neue Montreal';src:url(../fonts/mont300.woff2) format('woff2');font-weight:300;font-style:normal;font-display:swap}
-@font-face{font-family:'PP Neue Montreal';src:url(../fonts/mont400.woff2) format('woff2');font-weight:400;font-style:normal;font-display:swap}
-@font-face{font-family:'PP Neue Montreal';src:url(../fonts/mont600.woff2) format('woff2');font-weight:600;font-style:normal;font-display:swap}
+@font-face{font-family:Geist;src:url(../fonts/geist-latin-300.woff2) format('woff2');font-weight:300;font-style:normal;font-display:swap;unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:Geist;src:url(../fonts/geist-latin-400.woff2) format('woff2');font-weight:400;font-style:normal;font-display:swap;unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:Geist;src:url(../fonts/geist-latin-600.woff2) format('woff2');font-weight:600;font-style:normal;font-display:swap;unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:Satoshi;src:url(../fonts/Satoshi-Light.woff2) format('woff2');font-weight:300;font-style:normal;font-display:swap}
 
 /* ---------- Tokens: primitivos e semânticos de valor único ---------- */
 :root{
-  --font-sans:"PP Neue Montreal", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-sans:Geist, "Helvetica Neue", Helvetica, Arial, sans-serif;
   --blue-100:#dedeff;--blue-300:#9c9cff;--blue-400:#5a5af6;--blue-500:#3c3cf3;--blue-600:#2f2fd8;--blue-900:#150b95;--blue-950:#0d0d1c;--neutral-0:#ffffff;--neutral-50:#f4f4f4;--neutral-200:#e5e7eb;--neutral-400:#7d828b;--neutral-500:#5b6270;--neutral-800:#1f2937;--neutral-900:#111111;--neutral-925:#161616;--neutral-950:#0a0a0a;--neutral-1000:#000000;--red-300:#fda29b;--red-700:#b42318;--green-400:#4ade80;--white-a04:rgba(255,255,255,.04);--white-a08:rgba(255,255,255,.08);--white-a12:rgba(255,255,255,.12);--white-a20:rgba(255,255,255,.20);--white-a32:rgba(255,255,255,.32);--white-a45:rgba(255,255,255,.45);--white-a58:rgba(255,255,255,.58);--white-a72:rgba(255,255,255,.72);--white-a88:rgba(255,255,255,.88);--overlay-nav:rgba(0,0,0,.72);--category-crm:#7257ff;--category-cloud:#1570eb;--category-dados:#0c837f;
   --bg-brand:var(--blue-500);--bg-brand-strong:var(--blue-900);--text-on-brand:var(--neutral-0);--text-on-tint:var(--blue-900);--action-primary:var(--blue-500);--action-primary-hover:var(--blue-600);--status-live:var(--green-400);--category-erp:var(--blue-500);--category-ecommerce:var(--blue-900);--category-engenharia:var(--blue-400);
   --space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:20px;--space-6:24px;--space-7:32px;--space-8:40px;--space-9:48px;--space-10:64px;--space-11:80px;--space-12:96px;--space-13:128px;--nav-h:76px;--container-max:1440px;--control-sm:40px;--control-md:44px;--control-lg:52px;
@@ -71,7 +72,7 @@ img{max-width:100%;display:block}
 [hidden]{display:none!important}
 a{color:inherit;text-decoration:none}
 button,input{font-family:inherit}
-h1,h2{margin:0;font-weight:400;letter-spacing:-.035em}
+h1,h2{margin:0;font-family:Satoshi,Geist,"Helvetica Neue",Helvetica,Arial,sans-serif;font-weight:300;letter-spacing:-.035em}
 h1,h2,h3{text-wrap:balance}
 p{margin:0}
 p,li,dd,blockquote{text-wrap:pretty}
@@ -742,7 +743,7 @@ a:hover .insight-more .arrow{transform:translateX(3px)}
 .not-found{min-height:calc(100svh - var(--nav-h));display:flex;align-items:center}
 .not-found-actions{display:flex;flex-wrap:wrap;gap:var(--space-3);margin-top:var(--space-6)}
 .prose>*+*{margin-top:1.1em}
-.prose h2{margin-top:2em;font-size:clamp(24px,2.4vw,30px);font-weight:400;letter-spacing:-.02em;line-height:1.2;color:var(--ink)}
+.prose h2{margin-top:2em;font-size:clamp(24px,2.4vw,30px);font-weight:300;letter-spacing:-.02em;line-height:1.2;color:var(--ink)}
 .prose ul,.prose ol{padding-left:1.2em}
 .prose h3{margin-top:var(--space-7);font-size:18px;font-weight:600;letter-spacing:-.01em;line-height:1.2;color:var(--text-primary)}
 .prose h2+*,.prose h3+*{margin-top:var(--space-3)}

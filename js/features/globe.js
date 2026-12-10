@@ -103,7 +103,7 @@ export function initGlobe() {
   /** @param {number} x @param {number} y @param {string} text @param {boolean} active */
   const drawLabel = (x, y, text, active) => {
     const small = width < 420;
-    ctx.font = `500 ${small ? 10 : 12}px "PP Neue Montreal", system-ui, sans-serif`;
+    ctx.font = `500 ${small ? 10 : 12}px Geist, "Helvetica Neue", Helvetica, Arial, sans-serif`;
     const w = ctx.measureText(text).width + 16, h = small ? 20 : 24;
     let rx = x + 10;
     const ry = y - h - 6;
