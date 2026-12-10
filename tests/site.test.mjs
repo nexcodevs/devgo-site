@@ -60,7 +60,7 @@ async function scrollThrough(page) {
   await page.waitForTimeout(800);
 }
 
-const subject = (page) => page.inputValue('#ct-assunto');
+const subject = (page) => page.inputValue('#ct-perfil');
 
 /** Eventos `gtag('event', …)` empilhados na página. A tag externa é um script vazio no teste. */
 function googleEvents(page) {
@@ -388,7 +388,7 @@ describe('monte seu squad', () => {
     await page.close();
   });
 
-  test('squad vazio leva ao especialista sem mexer no assunto', async () => {
+  test('squad vazio leva ao especialista sem mexer no perfil', async () => {
     const { page } = await open();
     assert.equal(await page.textContent('.tray-head span'), 'vazio');
     await page.click('.tray-cta');
@@ -398,7 +398,7 @@ describe('monte seu squad', () => {
 });
 
 describe('seletor de quantidade', () => {
-  test('preenche o assunto conforme a opção', async () => {
+  test('preenche o perfil conforme a opção', async () => {
     const { page } = await open();
     await page.click('.qty-options button:has-text("6 a 10")');
     await page.click('.qty-go');
@@ -412,15 +412,33 @@ describe('seletor de quantidade', () => {
 });
 
 describe('formulário de contato', () => {
-  const VALID = { '#ct-nome': 'Ana', '#ct-email': 'ana@empresa.com', '#ct-tel': '(11) 99999-0000', '#ct-emp': 'Acme', '#ct-assunto': 'Alocar 2 devs', '#ct-msg': 'Precisamos de dois devs sênior.' };
+  const VALID = { '#ct-nome': 'Ana', '#ct-email': 'ana@empresa.com', '#ct-tel': '(11) 99999-0000', '#ct-perfil': 'Dev back-end' };
+
+  test('são exatamente quatro campos obrigatórios, com os cargos do site no perfil', async () => {
+    const { page } = await open();
+    const controls = page.locator('#contact-form input:not([name="website"]), #contact-form select, #contact-form textarea');
+    assert.equal(await controls.count(), 4);
+    assert.equal(await page.locator('#ct-emp, #ct-func, #ct-assunto, #ct-msg').count(), 0);
+    assert.deepEqual(await page.locator('#contact-form .field label').allTextContents(), ['Nome', 'E-mail corporativo', 'Telefone', 'Perfil que você precisa']);
+    const suggestions = await page.locator('#ct-perfil-list option').evaluateAll((options) => options.map((option) => option.getAttribute('value')));
+    const expected = await page.evaluate(async () => {
+      const { profileNames } = await import('/js/data/profiles.js');
+      return profileNames();
+    });
+    assert.deepEqual(suggestions, expected);
+    assert.ok(suggestions.includes('Front-end') && suggestions.includes('Dev ABAP') && suggestions.includes('QA'));
+    await page.close();
+  });
 
   test('no envio, marca os campos obrigatórios com erro e foca o primeiro', async () => {
     const { page } = await open();
     await page.click('#contact-form button[type="submit"]');
-    // 6 obrigatórios (mensagem é opcional)
-    assert.equal(await page.textContent('#form-status'), 'Confira os 6 campos destacados.');
-    assert.equal(await page.locator('#contact-form [aria-invalid="true"]').count(), 6);
+    assert.equal(await page.textContent('#form-status'), 'Confira os 4 campos destacados.');
+    assert.equal(await page.locator('#contact-form [aria-invalid="true"]').count(), 4);
     assert.equal(await page.textContent('#ct-nome-err'), 'Informe seu nome.');
+    assert.equal(await page.textContent('#ct-email-err'), 'Informe seu e-mail corporativo.');
+    assert.equal(await page.textContent('#ct-tel-err'), 'Informe um telefone.');
+    assert.equal(await page.textContent('#ct-perfil-err'), 'Informe o perfil que você precisa.');
     assert.equal(await page.getAttribute('#ct-nome', 'aria-describedby'), 'ct-nome-err');
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'ct-nome');
     assert.deepEqual(await googleEvents(page), [], 'erro de validação não é conversão');
@@ -435,16 +453,18 @@ describe('formulário de contato', () => {
     const blurWith = async (selector, value) => { await page.fill(selector, value); await page.locator(selector).blur(); return page.textContent(`${selector}-err`); };
     assert.equal(await blurWith('#ct-nome', '123'), 'Use apenas letras no nome.');
     assert.equal(await blurWith('#ct-nome', 'Ana Maria'), '');
+    assert.equal(await blurWith('#ct-email', ''), '');
     assert.equal(await blurWith('#ct-email', 'ana@empresa'), 'Informe um e-mail válido, como voce@empresa.com.');
     assert.equal(await blurWith('#ct-email', 'ana@empresa.com.br'), '');
     assert.equal(await blurWith('#ct-tel', '9999'), 'Informe o telefone com DDD, como (11) 90000-0000.');
     await page.fill('#ct-tel', '');
     await page.locator('#ct-tel').pressSequentially('11987654321');
     assert.equal(await page.inputValue('#ct-tel'), '(11) 98765-4321', 'máscara de telefone');
-    assert.equal(await blurWith('#ct-msg', 'curta'), 'Conte um pouco mais: pelo menos 10 caracteres.');
-    await page.locator('#ct-emp').focus();
-    await page.locator('#ct-emp').blur();
-    assert.equal(await page.textContent('#ct-emp-err'), '', 'só atravessar o campo não acusa erro');
+    await page.locator('#ct-perfil').focus();
+    await page.locator('#ct-perfil').blur();
+    assert.equal(await page.textContent('#ct-perfil-err'), '', 'só atravessar o campo não acusa erro');
+    assert.equal(await blurWith('#ct-perfil', 'A'), 'Descreva o perfil, como dev back-end ou QA.');
+    assert.equal(await blurWith('#ct-perfil', 'QA'), '');
     await page.close();
   });
 
@@ -461,12 +481,15 @@ describe('formulário de contato', () => {
     let sent = null;
     await page.route('**/api/lead', async (route) => { sent = route.request().postDataJSON(); await route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); });
     for (const [selector, value] of Object.entries(VALID)) await page.fill(selector, value);
-    await page.selectOption('#ct-func', { index: 1 });
     await page.click('#contact-form button[type="submit"]');
     const status = page.locator('#form-status');
-    await status.filter({ hasText: 'Mensagem enviada' }).waitFor();
+    await status.filter({ hasText: 'Contato enviado' }).waitFor();
     assert.equal(await status.evaluate((el) => el.classList.contains('is-success')), true);
-    assert.deepEqual([sent.nome, sent.email, sent.empresa, sent.assunto, sent.funcionarios], ['Ana', 'ana@empresa.com', 'Acme', 'Alocar 2 devs', '1 a 50']);
+    assert.deepEqual([sent.nome, sent.email, sent.telefone, sent.perfil], ['Ana', 'ana@empresa.com', '(11) 99999-0000', 'Dev back-end']);
+    assert.equal(sent.empresa, undefined);
+    assert.equal(sent.funcionarios, undefined);
+    assert.equal(sent.assunto, undefined);
+    assert.equal(sent.mensagem, undefined);
     assert.equal(sent.website, '');
     assert.equal(typeof sent.elapsed, 'number');
     assert.match(sent.origem, /veio de: acesso direto · entrou por: \/ · enviou de: http/);
@@ -487,10 +510,9 @@ describe('formulário de contato', () => {
     await page.route('**/api/lead', async (route) => { sent = route.request().postDataJSON(); await route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); });
     for (const [selector, value] of Object.entries(VALID)) await page.fill(selector, value);
     await page.fill('#ct-email', '  DANIEL@DEVGO.DIGITAL ');
-    await page.selectOption('#ct-func', { index: 1 });
     await page.click('#contact-form button[type="submit"]');
     const status = page.locator('#form-status');
-    await status.filter({ hasText: 'Mensagem enviada' }).waitFor();
+    await status.filter({ hasText: 'Contato enviado' }).waitFor();
     assert.equal(await status.evaluate((el) => el.classList.contains('is-success')), true);
     assert.equal(sent.email, 'DANIEL@DEVGO.DIGITAL', 'o POST ao Pipedrive segue, com o e-mail sem espaços');
     assert.equal(await page.inputValue('#ct-nome'), '', 'formulário limpo depois do envio');
@@ -509,7 +531,6 @@ describe('formulário de contato', () => {
     let sent = null;
     await page.route('**/api/lead', async (route) => { sent = route.request().postDataJSON(); await route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); });
     for (const [selector, value] of Object.entries(VALID)) await page.fill(selector, value);
-    await page.selectOption('#ct-func', { index: 1 });
     await page.click('#contact-form button[type="submit"]');
     await page.locator('#form-status.is-success').waitFor();
     assert.match(sent.origem, /^campanha: linkedin \/ social \/ lancamento · entrou por: \/insights · enviou de: http[^#]+\/$/);
@@ -522,7 +543,6 @@ describe('formulário de contato', () => {
     let sent = null;
     await page.route('**/api/lead', async (route) => { sent = route.request().postDataJSON(); await route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); });
     for (const [selector, value] of Object.entries(VALID)) await page.fill(selector, value);
-    await page.selectOption('#ct-func', { index: 1 });
     await page.click('#contact-form button[type="submit"]');
     await page.locator('#form-status.is-success').waitFor();
     assert.match(sent.origem, /campanha: google-ads · gclid: CjwKCAjwteste123 · gbraid: gb-teste_1 · entrou por: \//);
@@ -537,7 +557,6 @@ describe('formulário de contato', () => {
       await route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });
     });
     for (const [selector, value] of Object.entries(VALID)) await page.fill(selector, value);
-    await page.selectOption('#ct-func', { index: 1 });
     await page.evaluate(() => {
       const form = /** @type {HTMLFormElement} */ (document.querySelector('#contact-form'));
       form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
@@ -553,7 +572,6 @@ describe('formulário de contato', () => {
     const { page } = await open();
     await page.route('**/api/lead', (route) => route.fulfill({ status: 204, body: '' }));
     for (const [selector, value] of Object.entries(VALID)) await page.fill(selector, value);
-    await page.selectOption('#ct-func', { index: 1 });
     await page.click('#contact-form button[type="submit"]');
     await page.locator('#form-status').filter({ hasText: 'Não conseguimos enviar' }).waitFor();
     assert.equal(await page.locator('#form-status.is-success').count(), 0);
@@ -566,7 +584,6 @@ describe('formulário de contato', () => {
     const { page } = await open();
     await page.route('**/api/lead', (route) => route.fulfill({ status: 502, contentType: 'application/json', body: '{"ok":false}' }));
     for (const [selector, value] of Object.entries(VALID)) await page.fill(selector, value);
-    await page.selectOption('#ct-func', { index: 1 });
     await page.click('#contact-form button[type="submit"]');
     const status = page.locator('#form-status');
     await status.filter({ hasText: 'Não conseguimos enviar' }).waitFor();
@@ -581,7 +598,6 @@ describe('formulário de contato', () => {
     const { page } = await open();
     await page.route('**/api/lead', (route) => route.fulfill({ status: 400, contentType: 'application/json', body: '{"ok":false,"error":"email"}' }));
     for (const [selector, value] of Object.entries(VALID)) await page.fill(selector, value);
-    await page.selectOption('#ct-func', { index: 1 });
     await page.click('#contact-form button[type="submit"]');
     await page.locator('#form-status').filter({ hasText: 'Confira o campo destacado' }).waitFor();
     assert.equal(await page.getAttribute('#ct-email', 'aria-invalid'), 'true');

@@ -2,24 +2,28 @@
 /**
  * Formulário de contato: validação por campo (ao sair do campo e no envio),
  * máscara de telefone, captcha opcional (Cloudflare Turnstile) e atalhos que
- * outras seções usam para preencher o assunto.
+ * outras seções usam para preencher o perfil.
  *
  * Com os dados válidos, envia para /api/lead (função da Vercel que cria o lead
  * no Pipedrive). Só mostra sucesso quando o servidor confirma; em caso de falha,
  * mantém os dados na tela e aponta um canal alternativo.
+ *
+ * Quatro campos, todos obrigatórios: nome, e-mail corporativo, telefone e o
+ * perfil de profissional. Squad, stacks e o seletor de quantidade preenchem o
+ * perfil. A lista de sugestões vem dos cargos já publicados no site.
  */
 import { byId, html, render, reducedMotion } from '../core/dom.js';
+import { profileNames } from '../data/profiles.js';
 import { leadOrigin, track } from './analytics.js';
 import { isInternalTestEmail, reportLeadConversion } from './gtag.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)*\.[a-z]{2,}$/i;
 const NAME_PATTERN = /^[\p{L}][\p{L}\p{M}' .-]*$/u;
-const MIN_MESSAGE_LENGTH = 10;
 const FOCUS_DELAY_MS = 600; // espera a rolagem suave terminar
 const FALLBACK_CHANNEL = 'https://www.linkedin.com/company/devgodigital/';
 const ENDPOINT = '/api/lead';
 const TURNSTILE_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-const FIELDS = { nome: 'ct-nome', email: 'ct-email', telefone: 'ct-tel', empresa: 'ct-emp', funcionarios: 'ct-func', assunto: 'ct-assunto', mensagem: 'ct-msg' };
+const FIELDS = { nome: 'ct-nome', email: 'ct-email', telefone: 'ct-tel', perfil: 'ct-perfil' };
 
 /** Só dígitos. @param {string} value */
 const digits = (value) => value.replace(/\D/g, '');
@@ -44,17 +48,14 @@ export function formatPhone(value) {
  */
 export const RULES = {
   'ct-nome': (v) => (!v ? 'Informe seu nome.' : v.length < 2 || !NAME_PATTERN.test(v) ? 'Use apenas letras no nome.' : ''),
-  'ct-email': (v) => (!v ? 'Informe seu e-mail.' : EMAIL_PATTERN.test(v) ? '' : 'Informe um e-mail válido, como voce@empresa.com.'),
+  'ct-email': (v) => (!v ? 'Informe seu e-mail corporativo.' : EMAIL_PATTERN.test(v) ? '' : 'Informe um e-mail válido, como voce@empresa.com.'),
   'ct-tel': (v) => {
     const n = digits(v).length;
     if (!n) return 'Informe um telefone.';
     if (v.trim().startsWith('+')) return n >= 10 && n <= 15 ? '' : 'Informe o telefone com código do país e DDD.';
     return n === 10 || n === 11 ? '' : 'Informe o telefone com DDD, como (11) 90000-0000.';
   },
-  'ct-emp': (v) => (v.length >= 2 ? '' : 'Informe o nome da empresa.'),
-  'ct-func': (v) => (v ? '' : 'Selecione o número de funcionários.'),
-  'ct-assunto': (v) => (v.length >= 3 ? '' : 'Informe o assunto, como "alocar 2 devs back-end".'),
-  'ct-msg': (v) => (!v || v.length >= MIN_MESSAGE_LENGTH ? '' : `Conte um pouco mais: pelo menos ${MIN_MESSAGE_LENGTH} caracteres.`), // opcional: vazio é válido; se preenchida, exige o mínimo
+  'ct-perfil': (v) => (!v ? 'Informe o perfil que você precisa.' : v.length >= 2 ? '' : 'Descreva o perfil, como dev back-end ou QA.'),
 };
 
 /** Campo do servidor → id do campo na tela. */
@@ -64,17 +65,17 @@ const SERVER_FIELD = /** @type {Record<string, string>} */ (Object.fromEntries(O
 const field = (id) => /** @type {HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement} */ (byId(id));
 
 /**
- * Preenche o assunto do formulário (usado por squad, stacks e seletor de quantidade).
+ * Preenche o perfil do formulário (usado por squad, stacks e seletor de quantidade).
  * @param {string} subject
  */
 export function prefillSubject(subject) {
   if (!subject) return;
-  field('ct-assunto').value = subject;
-  setError('ct-assunto', '');
+  field('ct-perfil').value = subject;
+  setError('ct-perfil', '');
 }
 
 /**
- * Preenche o assunto, rola até o contato e foca o primeiro campo.
+ * Preenche o perfil, rola até o contato e foca o primeiro campo.
  * @param {string} subject
  */
 export function requestProfessional(subject) {
@@ -130,7 +131,19 @@ function initCaptcha(box) {
   return () => token;
 }
 
+/** Sugestões do campo de perfil, a partir dos cargos já publicados no site. */
+function fillProfileList() {
+  const list = document.getElementById('ct-perfil-list');
+  if (!list || list.children.length) return;
+  for (const name of profileNames()) {
+    const option = document.createElement('option');
+    option.value = name;
+    list.append(option);
+  }
+}
+
 export function initContactForm() {
+  fillProfileList();
   const form = byId('contact-form', HTMLFormElement);
   const status = byId('form-status');
   const submit = /** @type {HTMLButtonElement} */ (form.querySelector('button[type="submit"]'));
@@ -166,10 +179,6 @@ export function initContactForm() {
   form.addEventListener('input', (event) => {
     const id = /** @type {HTMLElement} */ (event.target).id;
     if (id in RULES && touched.has(id)) check(id);
-  });
-  form.addEventListener('change', (event) => {
-    const id = /** @type {HTMLElement} */ (event.target).id;
-    if (id === 'ct-func') { touched.add(id); check(id); }
   });
 
   form.addEventListener('submit', async (event) => {
@@ -215,12 +224,12 @@ export function initContactForm() {
         const email = String(payload.email || '');
         // Teste interno segue para o Pipedrive e mostra sucesso, sem poluir GA4, Ads nem o evento do site.
         if (!isInternalTestEmail(email)) {
-          track('Lead enviado', { tipo: payload.assunto.toString().startsWith('Squad ') ? 'squad' : 'contato', funcionarios: String(payload.funcionarios), pagina: location.pathname });
+          track('Lead enviado', { tipo: payload.perfil.toString().startsWith('Squad ') ? 'squad' : 'contato', pagina: location.pathname });
         }
         reportLeadConversion(email);
         form.reset();
         touched.clear();
-        showStatus('is-success', html`Mensagem enviada. Um especialista da Devgo responde em breve.`);
+        showStatus('is-success', html`Contato enviado. Um especialista da Devgo responde em breve.`);
         return;
       }
       const serverField = SERVER_FIELD[result.error];
