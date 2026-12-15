@@ -655,6 +655,7 @@ describe('hero', () => {
     await page.waitForTimeout(3300);
     assert.notEqual(await page.textContent('.hero-rotator-word'), first);
     assert.equal(await page.textContent('.hero h1 .sr-only'), 'para o seu time.');
+    assert.match(await page.textContent('.hero-sub'), /terceirização e outsourcing de TI/);
     await page.close();
   });
 });
