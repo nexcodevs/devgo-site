@@ -13,8 +13,9 @@
 //
 // Pessoas, organizações e negócios usam a API v2 do Pipedrive; notas continuam na v1.
 //
-// Fluxo: reaproveita pessoa (pelo e-mail) e organização (pelo nome) se já existirem,
-// cria o negócio no funil ligado às duas e anexa uma nota com a mensagem e a origem.
+// Fluxo: reaproveita pessoa (pelo e-mail) e, se a empresa veio no envio, a organização
+// (pelo nome). Cria o negócio no funil e anexa uma nota com o perfil e a origem.
+// Sem empresa, o negócio fica só na pessoa, com título "Nome · perfil".
 // Pessoa existente não é alterada (sem PATCH/PUT). Se a busca ou a criação da pessoa
 // falhar, o negócio ainda é criado com o que houver.
 
@@ -23,7 +24,7 @@ const CALL_TIMEOUT_MS = 6000; // cada chamada ao Pipedrive; a função inteira t
 const MIN_FILL_MS = 1500; // robôs enviam o formulário instantaneamente
 const DEFAULT_PIPELINE_ID = 1; // funil "Devgo"
 const DEFAULT_STAGE_ID = 7; // etapa "Lead", a primeira do funil Devgo
-const LIMITS = { nome: 120, email: 160, telefone: 40, empresa: 160, funcionarios: 40, assunto: 200, mensagem: 4000, origem: 500 };
+const LIMITS = { nome: 120, email: 160, telefone: 40, empresa: 160, funcionarios: 40, assunto: 200, perfil: 200, mensagem: 4000, origem: 500 };
 /**
  * Valida e normaliza os dados do formulário.
  * @param {Record<string, unknown>} body
@@ -41,7 +42,16 @@ export function validateLead(body) {
   if (!EMAIL_PATTERN.test(data.email)) return { ok: false, error: 'email' };
   if (data.telefone.replace(/\D/g, '').length < 10) return { ok: false, error: 'telefone' };
   if (data.telefone.replace(/\D/g, '').length > 15) return { ok: false, error: 'telefone' };
-  for (const key of ['empresa', 'funcionarios', 'assunto']) if (data[key].length < 2) return { ok: false, error: key };
+  // Formulário curto manda `perfil`. Página antiga em cache ainda manda `assunto`.
+  if (data.perfil && data.perfil.length < 2) return { ok: false, error: 'perfil' };
+  const profile = data.perfil.length >= 2 ? data.perfil : data.assunto;
+  if (profile.length < 2) return { ok: false, error: 'perfil' };
+  data.perfil = profile;
+  if (data.assunto.length < 2) data.assunto = profile;
+  // Empresa, nº de funcionários e mensagem saíram do formulário. Se uma página
+  // antiga ainda enviar, só entram quando o valor é utilizável.
+  if (data.empresa && data.empresa.length < 2) return { ok: false, error: 'empresa' };
+  if (data.funcionarios && data.funcionarios.length < 2) return { ok: false, error: 'funcionarios' };
   if (data.mensagem.length > 0 && data.mensagem.length < 10) return { ok: false, error: 'mensagem' }; // opcional: só valida o mínimo quando preenchida
   return { ok: true, data };
 }
@@ -49,11 +59,30 @@ export function validateLead(body) {
 /** @param {string} text */
 const escapeHtml = (text) => text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c);
 
+/** Texto utilizável. @param {unknown} value */
+const filled = (value) => String(value ?? '').trim();
+
+/** Perfil pedido, vindo do campo novo ou do assunto da página antiga. @param {Record<string, string>} d */
+const profileOf = (d) => filled(d.perfil) || filled(d.assunto);
+
 /** Conteúdo da nota anexada ao lead. @param {Record<string, string>} d */
 export function noteFor(d) {
-  const rows = [['Assunto', d.assunto], ['Empresa', d.empresa], ['Nº de funcionários', d.funcionarios], ['Telefone', d.telefone], ['E-mail', d.email], ['Origem', d.origem || 'site devgo']];
-  const mensagem = d.mensagem ? escapeHtml(d.mensagem).replace(/\n/g, '<br>') : '<i>Sem mensagem — campo opcional não preenchido</i>';
-  return `<p><b>Mensagem do site</b></p><p>${mensagem}</p><p>${rows.map(([k, v]) => `<b>${k}:</b> ${escapeHtml(v)}`).join('<br>')}</p>`;
+  /** @type {[string, string][]} */
+  const rows = [['Perfil', profileOf(d)]];
+  if (filled(d.empresa).length >= 2) rows.push(['Empresa', d.empresa]);
+  if (filled(d.funcionarios).length >= 2) rows.push(['Nº de funcionários', d.funcionarios]);
+  rows.push(['Telefone', d.telefone], ['E-mail', d.email], ['Origem', d.origem || 'site devgo']);
+  const mensagem = filled(d.mensagem);
+  const body = mensagem ? `<p>${escapeHtml(mensagem).replace(/\n/g, '<br>')}</p>` : '';
+  return `<p><b>Contato do site</b></p>${body}<p>${rows.map(([k, v]) => `<b>${k}:</b> ${escapeHtml(v)}`).join('<br>')}</p>`;
+}
+
+/** Título do negócio: empresa quando ela veio no envio; senão, a pessoa e o perfil. @param {Record<string, string>} d */
+export function dealTitle(d) {
+  const profile = profileOf(d);
+  const company = filled(d.empresa);
+  const title = company.length >= 2 ? `${company} · ${profile}` : `${filled(d.nome)} · ${profile}`;
+  return title.slice(0, 250);
 }
 
 /**
@@ -131,8 +160,8 @@ export async function createPipedriveLead(d, config, http = fetch) {
   let org = 'missing';
   /** @type {number | null} */
   let orgId = null;
-  const orgPath = `/organizations/search?term=${encodeURIComponent(d.empresa)}&exact_match=true&limit=1`;
-  if (d.empresa.length >= 2) {
+  const orgPath = `/organizations/search?term=${encodeURIComponent(filled(d.empresa))}&exact_match=true&limit=1`;
+  if (filled(d.empresa).length >= 2) {
     try {
       orgId = await searchId(orgPath);
     } catch {
@@ -195,7 +224,7 @@ export async function createPipedriveLead(d, config, http = fetch) {
   const labels = (config.labelIds ?? '').split(',').map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n > 0);
   /** @type {Record<string, unknown>} */
   const deal = {
-    title: `${d.empresa} · ${d.assunto}`.slice(0, 250),
+    title: dealTitle(d),
     pipeline_id: Number(config.pipelineId) || DEFAULT_PIPELINE_ID,
     stage_id: Number(config.stageId) || DEFAULT_STAGE_ID,
     ...owner,
@@ -204,7 +233,7 @@ export async function createPipedriveLead(d, config, http = fetch) {
   if (orgId) deal.org_id = orgId;
   const extras = {
     ...(labels.length ? { label_ids: labels } : {}),
-    ...(config.employeesField ? { custom_fields: { [config.employeesField]: d.funcionarios } } : {}),
+    ...(config.employeesField && filled(d.funcionarios).length >= 2 ? { custom_fields: { [config.employeesField]: d.funcionarios } } : {}),
   };
   /**
    * @param {unknown} error

@@ -66,3 +66,19 @@ export const PROFILE_GROUPS = [
 
 /** Ícone da aba de especialistas da plataforma escolhida. */
 export const PLATFORM_ICON = 'card6.svg';
+
+/**
+ * Cargos únicos para o formulário, na ordem dos grupos e depois das plataformas.
+ * @returns {string[]}
+ */
+export function profileNames() {
+  const seen = new Set();
+  /** @type {string[]} */
+  const names = [];
+  for (const role of [...PROFILE_GROUPS.flatMap((group) => group.roles), ...PLATFORMS.flatMap((platform) => platform.roles)]) {
+    if (seen.has(role)) continue;
+    seen.add(role);
+    names.push(role);
+  }
+  return names;
+}

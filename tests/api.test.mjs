@@ -1,9 +1,10 @@
 // Testes da função /api/lead (Pipedrive) com o fetch simulado.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import handler, { validateLead, createPipedriveLead, noteFor, pipedriveHost, verifyTurnstile } from '../api/lead.mjs';
+import handler, { validateLead, createPipedriveLead, noteFor, dealTitle, pipedriveHost, verifyTurnstile } from '../api/lead.mjs';
 
 const VALID = { nome: 'Ana', email: 'ana@empresa.com', telefone: '(11) 99999-0000', empresa: 'Acme', funcionarios: '51 a 200', assunto: 'Alocar 2 devs', mensagem: 'Precisamos de dois devs sênior.', origem: 'https://devgo.digital/', elapsed: 8000 };
+const SHORT = { nome: 'Ana', email: 'ana@empresa.com', telefone: '(11) 99999-0000', perfil: 'Dev back-end', origem: 'https://devgo.digital/', elapsed: 8000 };
 
 /** fetch falso que registra as chamadas e responde por rota */
 function fakeFetch(routes) {
@@ -31,6 +32,62 @@ test('valida os campos e barra o campo-isca', () => {
   assert.deepEqual(validateLead({ ...VALID, nome: '1' }), { ok: false, error: 'nome' });
   assert.equal(validateLead({ ...VALID, mensagem: '' }).ok, true, 'mensagem é opcional: vazia não barra o lead');
   assert.deepEqual(validateLead({ ...VALID, mensagem: 'curta' }), { ok: false, error: 'mensagem' }, 'se preenchida, ainda exige o mínimo');
+});
+
+test('formulário curto exige o perfil e trata empresa, funcionários e mensagem como opcionais', () => {
+  const lead = validateLead(SHORT);
+  assert.equal(lead.ok, true);
+  if (!lead.ok) return;
+  assert.equal(lead.data.perfil, 'Dev back-end');
+  assert.equal(lead.data.assunto, 'Dev back-end', 'o perfil também preenche o assunto usado no negócio');
+  assert.equal(lead.data.empresa, '');
+  assert.equal(lead.data.funcionarios, '');
+  assert.equal(lead.data.mensagem, '');
+  const legacy = validateLead({ ...VALID, perfil: '' });
+  assert.equal(legacy.ok, true);
+  if (legacy.ok) assert.equal(legacy.data.perfil, VALID.assunto, 'página antiga em cache ainda entra pelo assunto');
+  assert.equal(validateLead({ ...VALID, empresa: '', funcionarios: '', mensagem: '', assunto: '', perfil: 'QA' }).ok, true);
+  assert.deepEqual(validateLead({ ...SHORT, perfil: '' }), { ok: false, error: 'perfil' });
+  assert.deepEqual(validateLead({ ...SHORT, perfil: 'A' }), { ok: false, error: 'perfil' });
+  assert.deepEqual(validateLead({ ...SHORT, empresa: 'A' }), { ok: false, error: 'empresa' });
+  assert.equal(dealTitle({ nome: 'Ana', perfil: 'Dev back-end', empresa: '' }), 'Ana · Dev back-end');
+  assert.equal(dealTitle(VALID), 'Acme · Alocar 2 devs');
+  const note = noteFor({ ...SHORT, perfil: '<b>QA</b>', empresa: '', mensagem: '' });
+  assert.match(note, /Perfil/);
+  assert.match(note, /&lt;b&gt;QA&lt;\/b&gt;/);
+  assert.doesNotMatch(note, /Empresa/);
+  assert.doesNotMatch(note, /funcionários/);
+  assert.match(noteFor(VALID), /<b>Empresa:<\/b> Acme/);
+  assert.match(noteFor(VALID), /Precisamos de dois devs/);
+});
+
+test('formulário curto cria a pessoa e o negócio sem organização nem campo de funcionários', async () => {
+  const { http, calls } = fakeFetch({
+    'GET v2 /persons/search': { items: [] },
+    'POST v2 /persons': { id: 22 },
+    'POST v2 /deals': { id: 910 },
+    'POST v1 /notes': { id: 33 },
+  });
+  const lead = validateLead(SHORT);
+  assert.equal(lead.ok, true);
+  if (!lead.ok) return;
+  const created = await createPipedriveLead(lead.data, { token: 't', employeesField: 'custom_x' }, http);
+  assert.equal(created.dealId, 910);
+  assert.deepEqual([created.person, created.org], ['created', 'missing']);
+  assert.equal(calls.some((c) => c.path.startsWith('/organizations')), false);
+  const deal = calls.find((c) => c.path === '/deals').body;
+  assert.equal(deal.title, 'Ana · Dev back-end');
+  assert.equal(deal.org_id, undefined);
+  assert.equal(deal.person_id, 22);
+  assert.equal(deal.custom_fields, undefined);
+  assert.equal(deal.pipeline_id, 1);
+  assert.equal(deal.stage_id, 7);
+  const person = calls.find((c) => c.path === '/persons' && c.body).body;
+  assert.deepEqual(person.phones, [{ value: '(11) 99999-0000', primary: true, label: 'work' }]);
+  assert.equal(person.org_id, undefined);
+  const note = calls.find((c) => c.path === '/notes').body.content;
+  assert.match(note, /Dev back-end/);
+  assert.doesNotMatch(note, /Empresa/);
 });
 
 test('aceita o subdomínio em qualquer formato', () => {
