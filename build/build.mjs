@@ -14,6 +14,7 @@ import { dirname, join, posix } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { RENDERERS } from './renderers.mjs';
 import { FEATURES } from '../js/registry.js';
+import { resolveMetaPixelId } from '../js/features/meta-pixel.js';
 import { FAQ } from '../js/data/faq.js';
 import { SERVICES } from '../js/data/services.js';
 
@@ -74,6 +75,18 @@ async function moduleClosure(entries) {
 }
 
 const escapeAttr = (value) => String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
+/**
+ * ID do Meta Pixel neste build e o <noscript> correspondente.
+ * NEXT_PUBLIC_META_PIXEL_ID ausente usa o pixel público. Vazia ou inválida desliga o pixel.
+ */
+function metaPixelMarkup() {
+  const id = resolveMetaPixelId(process.env.NEXT_PUBLIC_META_PIXEL_ID);
+  const noscript = id
+    ? `<noscript><img height="1" width="1" style="display:none" alt="" src="https://www.facebook.com/tr?id=${id}&amp;ev=PageView&amp;noscript=1"></noscript>`
+    : '';
+  return { id, noscript };
+}
 
 /** Lê a página e os metadados da primeira linha. */
 async function readPage(file) {
@@ -184,7 +197,10 @@ async function buildPage({ meta, content }, pages) {
   const modules = (await moduleClosure(entries)).filter((m) => m !== 'js/main.js');
   const preloads = modules.map((m) => `<link rel="modulepreload" href="/${m}">`).join('\n');
 
+  const pixel = metaPixelMarkup();
   const head = (await read('site/partials/head.html'))
+    .replaceAll('{{meta_pixel_id}}', escapeAttr(pixel.id))
+    .replace('{{meta_pixel_noscript}}', pixel.noscript)
     .replaceAll('{{title}}', escapeAttr(meta.title))
     .replaceAll('{{description}}', escapeAttr(meta.description))
     .replaceAll('{{og_type}}', meta.type === 'article' ? 'article' : 'website')
