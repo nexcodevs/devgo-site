@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { serve } from './static-server.mjs';
 import { build } from '../build/build.mjs';
+import { DEFAULT_META_PIXEL_ID, resolveMetaPixelId } from '../js/features/meta-pixel.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const VIEWPORTS = { desktop: { width: 1440, height: 900 }, tablet: { width: 768, height: 1024 }, phone: { width: 390, height: 844 } };
@@ -14,6 +15,7 @@ let PAGES = [];
 let server, browser;
 before(async () => {
   // o sitemap lista só as páginas indexáveis; a política (noindex) também é testada
+  delete process.env.NEXT_PUBLIC_META_PIXEL_ID;
   PAGES = [...await build(), '/politica-de-privacidade'];
   server = await serve(`${ROOT}dist`, `${ROOT}vercel.json`);
   browser = await chromium.launch();
@@ -41,9 +43,11 @@ async function open({ path = '/', viewport = VIEWPORTS.desktop, reducedMotion = 
   });
   page.on('response', (r) => { if (r.status() >= 400) problems.push(`${r.status()}: ${r.url()}`); });
   page.on('request', (r) => { if (r.resourceType() === 'script') scripts.push(new URL(r.url()).pathname); });
-  // A tag real do Google não entra no teste: senão cada página geraria hit na conta de anúncios.
+  // As tags reais do Google e da Meta não entram no teste: senão cada página geraria hit nas contas de anúncio.
   // A CSP continua valendo — se o domínio estiver bloqueado, o navegador recusa o script antes desta rota.
   await page.route(/https:\/\/www\.googletagmanager\.com\//, (route) => route.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', body: '' }));
+  await page.route(/https:\/\/connect\.facebook\.net\//, (route) => route.fulfill({ status: 200, contentType: 'text/javascript; charset=utf-8', body: '' }));
+  await page.route(/https:\/\/www\.facebook\.com\//, (route) => route.fulfill({ status: 200, contentType: 'image/gif', body: '' }));
   await page.goto(new URL(path, server.url).href);
   await page.waitForLoadState('networkidle');
   return { page, problems, scripts };
@@ -61,6 +65,17 @@ async function scrollThrough(page) {
 }
 
 const subject = (page) => page.inputValue('#ct-perfil');
+
+/** Chamadas enfileiradas no stub do Meta Pixel. O fbevents.js real não roda no teste. */
+function metaEvents(page) {
+  return page.evaluate(() => {
+    const fbq = /** @type {any} */ (window).fbq;
+    if (typeof fbq !== 'function' || !Array.isArray(fbq.queue)) return [];
+    return fbq.queue.map((entry) => Array.from(entry).map((part) => String(part)));
+  });
+}
+
+const PIXEL_PAGE_VIEW = [['init', DEFAULT_META_PIXEL_ID], ['track', 'PageView']];
 
 /** Eventos `gtag('event', …)` empilhados na página. A tag externa é um script vazio no teste. */
 function googleEvents(page) {
@@ -93,7 +108,7 @@ describe('renderização', () => {
   test('cada página tem as seções esperadas', async () => {
     const expected = {
       '/': { '.svc-item': 4, '.logo-cell': 14, '.marquee-clone img[alt=""]': 7, '.sq-platform': 10, '.sq-tab': 5, '.squad-role': 5, '.orbit-pill': 28, '.stk-filter': 7, '.tile-matrix i': 90, '.quote': 2, '#insights .insight-item img': 4, '#insights .insight-intro h2': 1, '#insights .insight-intro .btn': 1, '.glob-city': 5, '.glob-list li': 4, '#faq': 1, '.faq-item': 7, '#como-funciona': 0, '#contact-form': 1 },
-      '/politica-de-privacidade': { '.legal h2': 12, '.legal a[href^="mailto:"]': 3 },
+      '/politica-de-privacidade': { '.legal h2': 13, '.legal a[href^="mailto:"]': 7 },
       '/insights': { '.insight-hero img': 1, '.insight-pick img': 2, '.insight-card img': 20, '.insight-filters button': 6 },
     };
     for (const path of PAGES.filter((p) => p.startsWith('/insights/'))) expected[path] = { '.prose h2': 3, '.article-cover img': 1, '.insight-card .insight-thumb img': 3, '.article-cta .btn': 1 };
@@ -500,6 +515,7 @@ describe('formulário de contato', () => {
       { name: 'generate_lead', currency: 'BRL', lead_source: 'site_contato' },
       { name: 'conversion', send_to: 'AW-17010261251/9K0qCNurzL8dEIP6j68_' },
     ], 'generate_lead do GA4 e uma conversão do Google Ads');
+    assert.deepEqual(await metaEvents(page), [...PIXEL_PAGE_VIEW, ['track', 'Lead']], 'PageView na carga e um Lead do Meta');
     await page.close();
   });
 
@@ -519,6 +535,7 @@ describe('formulário de contato', () => {
     const events = await page.evaluate(() => (/** @type {any} */ (window).vaq ?? []).map((/** @type {any[]} */ e) => e[1].name));
     assert.deepEqual(events, [], 'e-mail interno não registra Lead enviado');
     assert.deepEqual(await googleEvents(page), [], 'e-mail interno não dispara generate_lead nem conversão');
+    assert.deepEqual(await metaEvents(page), PIXEL_PAGE_VIEW, 'e-mail interno não dispara Lead do Meta');
     await page.close();
   });
 
@@ -565,6 +582,7 @@ describe('formulário de contato', () => {
     await page.locator('#form-status.is-success').waitFor();
     assert.equal(hits, 1);
     assert.equal((await googleEvents(page)).filter((event) => event.name === 'conversion').length, 1);
+    assert.equal((await metaEvents(page)).filter((event) => event[1] === 'Lead').length, 1);
     await page.close();
   });
 
@@ -577,6 +595,7 @@ describe('formulário de contato', () => {
     assert.equal(await page.locator('#form-status.is-success').count(), 0);
     assert.equal(await page.inputValue('#ct-nome'), 'Ana', 'os dados continuam na tela para tentar de novo');
     assert.deepEqual(await googleEvents(page), [], 'anti-spam não é generate_lead nem conversão');
+    assert.deepEqual(await metaEvents(page), PIXEL_PAGE_VIEW, 'anti-spam não é Lead do Meta');
     await page.close();
   });
 
@@ -591,6 +610,7 @@ describe('formulário de contato', () => {
     assert.equal(await status.locator('a').getAttribute('rel'), 'noopener noreferrer');
     assert.equal(await page.isEnabled('#contact-form button[type="submit"]'), true);
     assert.deepEqual(await googleEvents(page), [], 'falha do servidor não é conversão');
+    assert.deepEqual(await metaEvents(page), PIXEL_PAGE_VIEW, 'falha do servidor não é Lead do Meta');
     await page.close();
   });
 
@@ -602,6 +622,7 @@ describe('formulário de contato', () => {
     await page.locator('#form-status').filter({ hasText: 'Confira o campo destacado' }).waitFor();
     assert.equal(await page.getAttribute('#ct-email', 'aria-invalid'), 'true');
     assert.deepEqual(await googleEvents(page), [], 'recusa de campo não é conversão');
+    assert.deepEqual(await metaEvents(page), PIXEL_PAGE_VIEW, 'recusa de campo não é Lead do Meta');
     await page.close();
   });
 
@@ -766,6 +787,41 @@ test('medição: placeholder não dispara e a configuração real dispara conver
   await page.close();
 });
 
+test('meta pixel: fallback público, PageView, noscript e bloqueio de e-mail interno', async () => {
+  assert.equal(resolveMetaPixelId(undefined), DEFAULT_META_PIXEL_ID);
+  assert.equal(resolveMetaPixelId(''), '');
+  assert.equal(resolveMetaPixelId('   '), '');
+  assert.equal(resolveMetaPixelId('SUBSTITUIR'), '');
+  assert.equal(resolveMetaPixelId(' 123456789012345 '), '123456789012345');
+  const noscript = `<noscript><img height="1" width="1" style="display:none" alt="" src="https://www.facebook.com/tr?id=${DEFAULT_META_PIXEL_ID}&amp;ev=PageView&amp;noscript=1"></noscript>`;
+  for (const path of ['/', '/insights', '/politica-de-privacidade', '/pagina-que-nao-existe']) {
+    const html = await (await fetch(new URL(path, server.url))).text();
+    assert.match(html, new RegExp(`<meta name="devgo-meta-pixel" content="${DEFAULT_META_PIXEL_ID}">`), path);
+    assert.ok(html.includes(noscript), path);
+  }
+  const privacy = await (await fetch(new URL('/politica-de-privacidade', server.url))).text();
+  assert.match(privacy, /<time datetime="2026-12-16">16 de dezembro de 2026<\/time>/);
+  assert.match(privacy, /<h2>13\. Pixel da Meta<\/h2>/);
+  assert.match(privacy, /https:\/\/www\.facebook\.com\/privacy\/policy/);
+  assert.match(privacy, /Não tomamos decisões automatizadas sobre você com base nesses dados\./);
+  assert.match(privacy, /públicos de remarketing na Meta/);
+  assert.doesNotMatch(privacy, /não os usamos para criar perfis de publicidade/);
+  assert.doesNotMatch(privacy, /nem para remarketing/);
+  const { page, problems } = await open({ path: '/insights/como-definir-a-senioridade' });
+  assert.deepEqual(problems, []);
+  assert.equal(await page.locator('script[data-devgo-meta-pixel]').getAttribute('src'), 'https://connect.facebook.net/en_US/fbevents.js');
+  assert.deepEqual(await metaEvents(page), PIXEL_PAGE_VIEW);
+  const afterInternal = await page.evaluate(async () => {
+    const { reportMetaLead } = await import('/js/features/meta-pixel.js');
+    reportMetaLead('qa@nexco.cc');
+    reportMetaLead('  QA@DEVGO.DIGITAL ');
+    const fbq = /** @type {any} */ (window).fbq;
+    return fbq.queue.map((entry) => Array.from(entry).map((part) => String(part)));
+  });
+  assert.deepEqual(afterInternal, PIXEL_PAGE_VIEW, '@nexco.cc e @devgo.digital não disparam Lead');
+  await page.close();
+});
+
 test('vercel.json: o domínio .vercel.app e os endereços antigos redirecionam (301) para www.devgo.digital', async () => {
   const { readFile } = await import('node:fs/promises');
   const config = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
@@ -773,6 +829,11 @@ test('vercel.json: o domínio .vercel.app e os endereços antigos redirecionam (
   const scriptSrc = csp.split(';').map((part) => part.trim()).find((part) => part.startsWith('script-src'));
   assert.match(scriptSrc, /https:\/\/www\.googletagmanager\.com/);
   assert.match(scriptSrc, /https:\/\/www\.googleadservices\.com/);
+  assert.match(scriptSrc, /https:\/\/connect\.facebook\.net/);
+  assert.match(csp, /img-src[^;]*https:\/\/www\.facebook\.com/);
+  assert.match(csp, /img-src[^;]*https:\/\/connect\.facebook\.net/);
+  assert.match(csp, /connect-src[^;]*https:\/\/connect\.facebook\.net/);
+  assert.match(csp, /connect-src[^;]*https:\/\/www\.facebook\.com/);
   assert.doesNotMatch(scriptSrc, /unsafe-inline/);
   assert.match(csp, /https:\/\/va\.vercel-scripts\.com/);
   assert.match(csp, /https:\/\/challenges\.cloudflare\.com/);

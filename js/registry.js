@@ -14,8 +14,9 @@
 /** @type {Feature[]} */
 export const FEATURES = [
   { name: 'analytics', selector: '#top', module: './features/analytics.js', init: 'initAnalytics' },
-  // Antes do formulário: a tag já existe quando o envio é confirmado.
+  // Antes do formulário: as tags já existem quando o envio é confirmado.
   { name: 'gtag', selector: '#top', module: './features/gtag.js', init: 'initGtag' },
+  { name: 'meta-pixel', selector: '#top', module: './features/meta-pixel.js', init: 'initMetaPixel' },
   { name: 'menu', selector: '#menu-btn', module: './features/page.js', init: 'initMobileMenu' },
   { name: 'hero-rotator', selector: '#hero-rotator', module: './features/page.js', init: 'initHeroRotator' },
   { name: 'hero-video', selector: '#hero-video', module: './features/page.js', init: 'initHeroVideo' },

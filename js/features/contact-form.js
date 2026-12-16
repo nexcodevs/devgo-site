@@ -16,6 +16,7 @@ import { byId, html, render, reducedMotion } from '../core/dom.js';
 import { profileNames } from '../data/profiles.js';
 import { leadOrigin, track } from './analytics.js';
 import { isInternalTestEmail, reportLeadConversion } from './gtag.js';
+import { reportMetaLead } from './meta-pixel.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)*\.[a-z]{2,}$/i;
 const NAME_PATTERN = /^[\p{L}][\p{L}\p{M}' .-]*$/u;
@@ -214,7 +215,7 @@ export function initContactForm() {
     showStatus('', html`Enviando…`);
     try {
       const response = await fetch(ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-      // 204: filtro anti-spam. Sem corpo e sem {ok:true}, então não há generate_lead nem pista do campo.
+      // 204: filtro anti-spam. Sem corpo e sem {ok:true}, então não há generate_lead, conversão nem Lead do Meta.
       if (response.status === 204) {
         showFailure();
         return;
@@ -222,11 +223,12 @@ export function initContactForm() {
       const result = await response.json().catch(() => ({}));
       if (response.status === 200 && result.ok === true) {
         const email = String(payload.email || '');
-        // Teste interno segue para o Pipedrive e mostra sucesso, sem poluir GA4, Ads nem o evento do site.
+        // Teste interno segue para o Pipedrive e mostra sucesso, sem poluir GA4, Google Ads, Meta nem o evento do site.
         if (!isInternalTestEmail(email)) {
           track('Lead enviado', { tipo: payload.perfil.toString().startsWith('Squad ') ? 'squad' : 'contato', pagina: location.pathname });
         }
         reportLeadConversion(email);
+        reportMetaLead(email);
         form.reset();
         touched.clear();
         showStatus('is-success', html`Contato enviado. Um especialista da Devgo responde em breve.`);
